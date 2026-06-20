@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# 环境
+venv/
+.venv/
+env/
+
+# 数据集 & 权重 (太大)
+experiment1_yolo_detection/dataset/
+experiment1_yolo_detection/*.pt
+experiment2_rfdetr/dataset/
+experiment2_rfdetr/output/*.ckpt
+experiment2_rfdetr/output/*.pth
+experiment2_rfdetr/scripts/*.pth
+experiment2_ssp/results/*.pth
+experiment2_ssp/ssp_code/
+
+# VLM 环境
+vlm_evaluation/.venv/
+
+# 配置文件含密钥
+experiment3_llm_eval/.env
+vlm_evaluation/.env
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# Claude
+.claude/
+
+# PDF / docx (大文件)
+*.pdf
+# 但要保留实验报告
+!experiment2_ssp/report/*.pdf
+!papers/*.pdf

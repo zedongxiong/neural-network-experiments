@@ -1,0 +1,5 @@
+{
+  "model": "RF-DETR Nano",
+  "samples": 15,
+  "total_detections": 34
+}

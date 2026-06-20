@@ -1,0 +1,5 @@
+path: E:/研究生/研一下/课程/神经网络/实验/experiment1_yolo_detection/dataset
+train: train/images
+val: val/images
+nc: 1
+names: ['banana']

@@ -1,0 +1,22 @@
+[
+  {"id": 0, "sentence": "双11交易额超5700亿 物流订单量超11亿", "label": 104, "label_name": "财经"},
+  {"id": 1, "sentence": "詹姆斯狂砍50分 湖人加时胜勇士", "label": 103, "label_name": "体育"},
+  {"id": 2, "sentence": "教育部：2024年高考报名人数再创新高", "label": 108, "label_name": "教育"},
+  {"id": 3, "sentence": "华为发布最新麒麟芯片 性能提升40%", "label": 109, "label_name": "科技"},
+  {"id": 4, "sentence": "清明假期全国旅游收入超百亿元", "label": 112, "label_name": "旅游"},
+  {"id": 5, "sentence": "北上广深二手房成交量环比上涨", "label": 106, "label_name": "房产"},
+  {"id": 6, "sentence": "多家新能源车企宣布降价促销", "label": 107, "label_name": "汽车"},
+  {"id": 7, "sentence": "国产游戏《黑神话：悟空》全球销量破千万", "label": 116, "label_name": "游戏"},
+  {"id": 8, "sentence": "中央气象台发布暴雨红色预警", "label": 100, "label_name": "民生故事"},
+  {"id": 9, "sentence": "故宫博物院新展：宋代书画精品亮相", "label": 101, "label_name": "文化"},
+  {"id": 10, "sentence": "电影《流浪地球3》定档2027年春节", "label": 102, "label_name": "娱乐"},
+  {"id": 11, "sentence": "我国第三艘航母福建舰完成海试", "label": 110, "label_name": "军事"},
+  {"id": 12, "sentence": "A股三大指数集体收涨 两市成交额突破万亿", "label": 114, "label_name": "证券"},
+  {"id": 13, "sentence": "春耕生产全面展开 各地农资供应充足", "label": 115, "label_name": "农业"},
+  {"id": 14, "sentence": "中国代表在联合国就气候问题发表重要讲话", "label": 113, "label_name": "国际"},
+  {"id": 15, "sentence": "医保目录新增91种药品 平均降价63%", "label": 100, "label_name": "民生故事"},
+  {"id": 16, "sentence": "2024年诺贝尔文学奖揭晓 中国作家获奖", "label": 101, "label_name": "文化"},
+  {"id": 17, "sentence": "中超联赛新赛季开幕 八支球队引援力度大", "label": 103, "label_name": "体育"},
+  {"id": 18, "sentence": "央行宣布降准0.5个百分点 释放长期资金", "label": 104, "label_name": "财经"},
+  {"id": 19, "sentence": "小米汽车SU7正式发布 售价21.59万起", "label": 107, "label_name": "汽车"}
+]

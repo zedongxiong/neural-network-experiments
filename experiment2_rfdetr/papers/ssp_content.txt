@@ -1,0 +1,2006 @@
+SSP论文 (13页)
+============================================================
+
+--- 第1页 ---
+Semantic-decoupled Spatial Partition Guided Point-supervised Oriented Object Detection
+Xinyuan Liua,b, Hang Xuc,∗, Zirui Chena,b, Yike Maa, Chenggang Yanc, Feng Daia
+aInstitute of Computing Technology, Chinese Academy of Sciences, , Beijing, 100190, , China
+bUniversity of Chinese Academy of Sciences, , Beijing, 100190, , China
+cHangzhou Dianzi University, , Hangzhou, 310018, , China
+Abstract
+Given its ability to reduce annotation costs, weakly supervised learning based on single-point annotations has emerged as a
+research focus in oriented object detection. Compared with the classical teacher-student paradigm, the simple model paradigm (e.g.,
+PointOBB-v2) can substantially further reduce resources required for training while ensuring strong performance. The latter exhibits
+greater potential for low-cost training, yet such methods still face challenges of insufficient sample assignment and poor pseudo-label
+quality. In this paper, we propose a training-efficient framework named SSP, which synergizes rule-driven prior injection and
+data-driven label purification. Specifically, SSP introduces two designs: 1) Pixel-level Spatial Partition-based Sample Assignment,
+which compactly estimates the upper and lower bounds of object scales and mines high-quality positive samples and hard negative
+samples through spatial partitioning of pixel maps. 2) Semantic Spatial Partition-based Box Extraction, which derives instances
+from spatial partitions modulated by semantic maps and converts them into pseudo-boxes for supervising detectors. Experiments on
+DOTA-v1.0 and other datasets demonstrate SSP’s superiority: it achieves +6.73% mAP improvement compared with the baseline,
+while requiring only 2 hours of training time and 6 GB of GPU memory. Furthermore, when SSP is integrated with stronger detector,
+the mAP can reach 50.81%. The code is available at https://github.com/antxinyuan/ssp.
+Keywords:
+Object Detection, Weakly-supervised Learning
+1. Introduction
+In recent years, technological advancements have driven expo-
+nential growth in the scale of accessible imagery, presenting both
+opportunities and challenges for automated scene understanding.
+As a fundamental task, oriented object detection aims to per-
+ceive the positions, scales, and orientations of various objects in
+scenes, with wide applications in aerial images [1], panoramic
+images [2], scene text[3], autonomous driving[4]. [5, 6, 7], with
+point supervision [8, 9, 10] standing out for its unique balance
+of annotation efficiency and semantic richness. Unlike bounding
+box, point annotations reduce labeling effort significantly while
+retaining positional cues essential for object localization. This
+makes point supervision particularly suitable for remote sensing
+scenarios, where manual annotation of thousands of densely
+packed instances is impractical.
+Existing point-supervised oriented object detection methods
+can be divided into two dominant paradigms with different
+pipeline designs: the teacher-student paradigm [8, 9, 11, 12]
+and the simple-model paradigm [10, 13]. The teacher-student
+paradigm(Fig. 1(a)), the current mainstream approach inher-
+ited from horizontal bounding box supervision [5], adopts an
+online end-to-end joint training framework. A teacher model
+and student detector are optimized simultaneously, with missing
+∗Corresponding Author.
+Email addresses: liuxinyuan21s@ict.ac.cn (Xinyuan Liu),
+hxu@hdu.edu.cn (Hang Xu), fdai@ict.ac.cn (Feng Dai)
+scale and orientation information from point annotations mined
+from geometric consistency between the dual models’ predic-
+tions. The simple-model paradigm(Fig. 1(b)), first introduced
+to oriented object detection by PointOBB-v2 [10], follows an
+offline two-stage decoupled pipeline. A lightweight module
+is trained to convert point annotations into complete oriented
+pseudo bounding boxes. Then, the target detector is trained in
+a standard supervised manner with the pre-generated pseudo
+labels.
+The structural differences between the two paradigms di-
+rectly lead to significant gaps in training efficiency and resource
+consumption. The teacher-student paradigm suffers from slow
+convergence and high overhead: its supervision signals must
+be mined gradually during end-to-end joint training, and dual-
+model co-optimization introduces persistent extra computational
+cost. In contrast, the simple-model paradigm decouples label
+generation and detector training, enabling an overall faster and
+more lightweight pipeline despite its two-stage structure: pseudo
+labels are generated via a lightweight module with minimal cost,
+and the second-stage detector converges much faster under ex-
+plicit oriented box supervision. PointOBB-v2 [10], as a represen-
+tative work of this paradigm (distinguished from the PointOBB
+[8] and PointOBB-v3[11]), introduces a simple-model frame-
+work that learns dense masks estimated from point annotations
+to generate pseudo bounding boxes for standard detector training.
+It offers two core advantages over the teacher-student paradigm:
+1) Higher training efficiency: on the classic DOTA-v1.0 dataset,
+© 2026. This manuscript version is made available under the CC-BY-NC-ND 4.0 license https://creativecommons.org/licenses/by-nc-nd/4.0/
+1
+arXiv:2506.10601v2  [cs.CV]  4 Jun 2026
+
+
+--- 第2页 ---
+Raw Image
+(b) Paradigm 2: Simple-model Paradigm
+Pred Boxes
+Standard Detector
+ Weak Supervision
+Raw Image
+Pseudo Boxes
+Label Maker
+Full Supervision
+GT Points
+Dense Labels
+Raw Image
+Teacher Detector
+(a) Paradigm 1: Teacher-student Paradigm
+Augment
+Aug Image
+Aug Boxes
+Pred Boxes
+Student Detector
+Self Supervision
+GT Points
+ Weak Supervision
+Complexity:        Speed:        Memory:         
+Complexity:        Speed:        Memory:         
+Figure 1: Paradigm comparison of point-supervised oriented object detection. (a) Teacher-student paradigm [8, 9, 11] uses dual detectors for consistency-based
+supervision, with long training time and high resource consumption. (b) Simple-model paradigm [10, 13] decouples pseudo label generation and detector training,
+significantly reducing training cost.
+Raw Image
+PointOBB-v2
+SSP(ours)
+PointOBB-v2
+SSP(ours)
+Raw Image
+PointOBB-v2
+PointOBB-v2
+SSP(ours)
+SSP(ours)
+Sample Assignment
+Pseudo Boxes
+Figure 2: Critical limitations in PointOBB-v2 [10]. Here are two typical ex-
+amples, where white represents the background, black denotes ignored regions,
+and colors indicate object boxes or masks. PointOBB-v2 suffers from inade-
+quate sample assignment, characterized by excessively large ignored regions
+and extremely rare positive samples. After semantic learning, PointOBB-v2
+exhibits unstable instance discrimination during box extraction. In contrast, our
+SSP enables more comprehensive sample assignment and more stable instance
+extraction of boxes.
+typical teacher-student models require over 10 hours of training
+and 10 GB of GPU memory, while PointOBB-v2 completes
+training within 1.5 hours with only 6 GB of memory, achieving
+remarkable acceleration; 2) Higher label utilization: unlike
+conventional methods that only treat fixed-radius regions around
+points as positive samples, it mines positive and negative samples
+via the spatial layout of point annotations, estimates object scale
+bounds, and introduces ignored samples to implicitly model
+potential object sizes. Its superior performance over complex
+teacher-student methods validates the promising potential of
+simple-model-based approaches.
+However, the current simple-model paradigm still has two
+critical non-negligible limitations, as shown in Fig. 2: 1) Inad-
+equate sample assignment for mask learning. Object scale
+estimation only provides upper bounds for defining ignore sam-
+ples, while positive samples still rely on fixed-radius central
+regions; overlapping objects (e.g., ships & harbors) also severely
+distort scale estimation, leading to serious underestimation. 2)
+Unstable instance discrimination for box extraction. Its point-
+oriented mask-to-box conversion is vulnerable to adjacent ob-
+ject interference in dense scenes, causing oversized bounding
+boxes, and it is highly sensitive to orientation estimation errors.
+Given that oriented object detection is predominantly applied
+to tasks with inherent top-down orthographic (bird’s-eye view,
+BEV) imaging perspectives, these scenarios share two stable,
+well-recognized priors that directly mitigate the aforementioned
+limitations: first, objects exhibit minimal spatial occlusion in
+most scenes, eliminating the core interference for accurate object
+scale estimation; second, foreground objects maintain consistent
+appearance and texture under orthographic imaging, with no
+intra-class variations induced by viewpoint shifts, and present
+clearly distinguishable feature characteristics from the back-
+ground. These priors lay a solid geometric and statistical foun-
+dation for our spatial partition-based pseudo label generation
+pipeline.
+Based on these characteristics, we propose a training-efficient
+point-supervised oriented object detection method guided by
+Semantic-decoupled Spatial Partition (SSP). It inherits the ad-
+vantage of high training efficiency from the PointOBB-v2[10]
+method, and significantly boosts detection performance through
+the more robust pseudo-label generation. The core philosophy
+of our method can be summarized as a sentence, i.e., introduce
+strong prior knowledge through rule-based sample assignment
+and then filter label noise via model learning to obtain reli-
+able pseudo labels. Specifically, SSP includes two key designs
+with targeted core innovations: 1) Pixel spatial partition-based
+sample assignment. The core innovation is tight dual-bound
+estimation of object scales (both upper and lower bounds) via
+spatial partition and region growing, which breaks through the
+limitation of baseline methods that only provide rough upper-
+bound scale estimation. Beyond dynamic radius-based masks,
+we generate a spatial partition map from annotated points, using
+dividing lines as additional hard negative samples to enhance
+instance discrimination, and partition-guided instance masks as
+additional positive samples to mine high-quality training sam-
+ples. 2) Semantic spatial partition-based box extraction. The
+core innovation is upgrading classical spatial partition and region
+growing operations from raw pixel space to class-decoupled se-
+mantic feature space, which simultaneously suppresses low-level
+imaging noise and eliminates inter-class overlap interference.
+We integrate class-decoupled semantic maps into the spatial par-
+tition framework, and derive instance masks from semantic maps
+2
+
+
+--- 第3页 ---
+rather than raw images. We further mitigate overlap interference
+via category-specific compatibility constraints, and convert re-
+fined instance masks into oriented boxes via the PCA-minmax
+method. Finally, our main contribution can be summarized as
+follows:
+1. We introduce a spatial partition-based sample assignment
+with region growing, which leverages the spatial arrange-
+ments and implicit appearance similarity in point annota-
+tions to compactly estimate object scale bounds and gener-
+ate high-quality training samples.
+2. We develop a learning-based pseudo-label purification
+mechanism that integrates spatial partition region growing
+with class-decoupled semantic maps, addressing instance
+omissions and errors inherent in early-stage sample assign-
+ment.
+3. We present a training-efficient point-supervised oriented ob-
+ject detection framework under the simple-model paradigm,
+which fully retains the native training efficiency of this
+paradigm while significantly improving detection perfor-
+mance, validated through extensive cross-dataset and cross-
+architecture experiments.
+The rest of this paper is organized as follows. Section 2 in-
+troduces related work of oriented object detection. Section 3
+elaborates on our analysis and method. Section 4 shows exper-
+imental results and comparison with other methods. Finally,
+conclusions are drawn in Section 5.
+2. Relation Works
+2.1. Fully Supervised Oriented Object Detection
+Oriented object detection (OOD) is well-suited for complex
+scenes [3, 4, 14, 15], especially in satellite remote sensing im-
+agery where objects exhibit diverse orientations. This is at-
+tributed to its more accurate bounding box representations,i.e.,
+oriented rectangles with explicit orientation angles. Within
+the general object detection framework [16, 17, 18], OOD has
+evolved specialized architectures. Two-stage detectors, such as
+Rotated cascade R-CNN [19] and Oriented R-CNN [20], refine
+region proposals into precise RBBs, excelling in high-precision
+scenarios. One-stage detectors like R3Det [21] and S2A-Net [22]
+enable end-to-end dense prediction, optimizing inference effi-
+ciency. Transformer-based detectors, such as RoMP-transformer
+[23], ARS-DETR [24], are designed to model long-range depen-
+dencies and multi-scale features.
+Research on fully supervised Oriented Object Detection
+(OOD) primarily focuses on three challenges: 1) Bounding box
+representation: Methods like RepPoint-based approaches [25]
+represent objects via point sets, while Gaussian-based losses
+[26, 27] model RBBs as probabilistic distributions to address
+parameter discontinuity. 2) Rotation-equivariant feature learn-
+ing: Networks incorporating group-based modules [28, 29] and
+dynamic convolution modules [30, 31] exhibit directional model-
+ing capabilities in feature extraction. 3) Boundary discontinuity
+in angle regression: Smooth losses, e.g., SCRDet [32], Linear-
+Gau [33] alleviate this issue at the loss level, while angle coders
+(e.g., CSL [34], PSC [35], ACM [36]) and angle-free represen-
+tation (e.g., Oriented Reppoint [25]) further eradicate it at the
+model level.
+As these challenges are addressed, fully supervised models
+have approached performance saturation: 85% mAP has become
+a bottleneck on the DOTA benchmark, with few recent meth-
+ods exceeding this threshold. However, high oriented bounding
+box annotation costs restrict their scalability to large-scale re-
+mote sensing datasets. Researchers are thus exploring low-cost
+alternatives like weakly/self-supervised learning to maintain
+performance with minimal labeling effort.
+2.2. Weakly Supervised Oriented Object Detection
+Weakly supervised oriented object detection focuses on lever-
+aging weakened annotations to guide models in learning rotated
+bounding box (RBox) prediction. Due to significant reduction
+in annotation costs, it has become one of the most critical OOD
+research topics. According to the degree of label weakening, the
+research can be further subdivided into three categories: image-
+level, horizontal bounding box (HBox)-level, and point-level
+supervision.
+2.2.1. Image-supervised methods
+Image-level weak supervision provides labels that only pro-
+vide the category of objects present in the entire image, repre-
+senting the coarsest form of weak supervision. Although this
+setup has been extensively studied in general natural images
+[37, 38], it remains scarce in the remote sensing field [39]. In
+daily life scenes, a single image typically contains few objects,
+whereas remote sensing images often include numerous objects
+of the same type. This leads to highly homogeneous class labels
+across images, hindering models from mining effective infor-
+mation and distinguishing spatial distributions or orientation
+patterns within densely packed scenes.
+2.2.2. HBox-supervised methods
+Horizontal bounding box (HBox)-level weak supervision pro-
+vides labels with instance-level HBoxes and categories, omitting
+only orientation information. Unique to oriented object detec-
+tion, this setup balances information loss with reduced annota-
+tion costs, serving as a middle ground between fully supervised
+and image-level supervision. H2RBox [5], the seminal work
+under this setup, introduces a teacher-student framework. It
+utilizes geometric constraints to restrict object angles to discrete
+candidates, and refines predictions in a self-supervised branch,
+achieving robust orientation estimation. H2RBox-v2 [6] im-
+proves upon this by leveraging object reflection symmetry to
+enhance RBox alignment with object extents. EIE-Det [7] intro-
+duces explicit (rotation-equivariant) and implicit (scale/position-
+consistent) modules, enabling invariant feature learning across
+orientations, critical for scenes with diverse object distributions.
+Some studies [40] use additional data for training, which are
+attractive but less general.
+3
+
+
+--- 第4页 ---
+Supervision
+Pseudo Boxes
+Spatial Partition
+GT Points
+Raw Image
+Semantic Map
+Radius Mask
+Pseudo Mask
+Decoupled & Normalized Semantic Map 
+Semantic-driven Partition Mask
+Fuse
+Label Maker
+Stage 1b: Train Label Marker
+Stage 1c: Generate Pseudo Boxes
+Stage 1a: Generate Pseudo Mask
+Raw Image
+Pred Boxes
+Detector
+Stage 2: Train Standard Detector
+Ignored 
+Backgound 
+Object
+Spatial Partition & Score Thresholding
+Semantic-driven Instance Mask
+Mask2RBox Transform 
+Supervise
+0.5x
+1x
+Class-wise Pseudo Boxes
+Region Growing
+Norm
+Region Growing
+Figure 3: Semantic-decoupled Spatial Partition framework. The framework unfolds in two sequential stages, designed to leverage point supervision for robust
+oriented object detection. In the stage 1, a pseudo mask is firstly generated from raw images with ground-truth (GT) points, via the fusion of dynamic radius-based
+assignment and spatial partition-based assignment. This fused pseudo mask serves as supervision for training the label marker, enabling it to learn class-awared
+spatial distributions. Subsequently, to generate pseudo boxes, instance masks are extracted from the decoupled semantic map, still relying on core operations: spatial
+partition to segment potential regions and region growing to refine object boundaries. Lastly, a PCA-minmax-based method is used to transform these masks into
+oriented bounding boxes. In the stage 2, an standard detector is trained using the generated pseudo labels.
+2.2.3. Point-supervised methods
+Point-supervised labels provide only a single point and cor-
+responding category for each instance, discarding not only
+orientation but also scale information. This setup further re-
+duces annotation costs while maintaining instance-level supervi-
+sion—critical for object-dense-packed scenes where it still con-
+veys spatial object distribution. Following the teacher-student
+paradigm introduced by H2RBox [5, 6] and Point2RBox series
+[9, 41] incorporate synthetic objects as pseudo-strong supervi-
+sion to aid point-based learning, while PointOBB [8] and its
+journal-expanded version [11] leverage scale consistency and
+multi-instance learning for additional supervision. However,
+teacher-student architectures inherently incur higher computa-
+tional overhead. Additionally, methods like PointSAM [42]
+and Point2Rbox-v3 [43] exploit SAM’s [44] zero-shot capa-
+bilities for point supervision, but SAM’s reliance on massive
+pre-trained supervised data makes their classification as purely
+weakly-supervised debatable. Notably, the recent PointOBB-v2
+[10] pioneers state-of-the-art performance in point-supervised
+oriented detection via a pseudo-labeling paradigm, explicitly
+eschewing traditional teacher-student architectures. It innova-
+tively deciphers scale cues from multi-point layout and derives
+pseudo bounding boxes from class probability maps. The result-
+ing pseudo labels are employed to train detectors, verifying the
+efficacy of pseudo-label learning frameworks.
+Our approach follows the technical framework of PointOBB-
+v2 [10]. However, in sample assignment, we employ spatial
+partitioning to augment positive and negative samples. During
+the bounding box extraction stage, we discard the original point-
+axis search method and instead employed spatial partitioning
+with region growing to explicitly extract instance masks, which
+are then further converted into bounding boxes as pseudo-labels.
+When estimating object orientation, PointOBB-v2 requires prob-
+abilistic sampling within fixed regions due to its lack of instance
+shape awareness, whereas our method completely circumvents
+this issue. Through our dedicated efforts, the pseudo-labeling
+paradigm has achieved substantial advancements.
+3. Methods
+3.1. Overall Pipeline
+In the point-supervised training setting, only object center
+coordinates and class labels are available for each input image.
+As shown in Fig. 3, to deal with the scarcity of label information,
+we leverage the two-stage training pipeline of PointOBB-v2 [10],
+where pseudo-labels are generated from the image content and
+point annotations at the 1st stage. These pseudo-labels serve as
+comprehensive supervision for training a subsequent standard
+object detector at the 2nd stage. The core contribution of this
+study lies in the analysis and design of the label marker in the
+first stage.
+Following PointOBB-v2 [10], the label marker in this
+work also employs an extremely simple architecture. Specif-
+ically, given an input image I ∈RH×W×3, semantic map (i.e.,
+Class Probability Map (CPM) named in PointOBB-v2), ¯M ∈
+R ¯H× ¯W×Ncls can be obtained as follows: an image encoder extracts
+multi-scale features, where the highest-resolution feature map
+4
+
+
+--- 第5页 ---
+Neg-Partition
+Pos-Growing
+Pos-Radius
+Neg-Radius
+Neg-Fusion
+Pos-Fusion
+Uper Bound
+Lower Bound
+GT Points
+Raw Image
+Figure 4: Sample assignment fusion details. For each instance ground-truth (e.g.,
+the harbor marked by a yellow point), dynamic radius-based assignment com-
+putes circular upper and lower bounds (blue region), while partition&growing-
+based assignment generates a polygonal upper bound and an irregular lower
+bound (red region). The fused upper bound (purple region) is the spatial inter-
+section (minimum value) of the two individual upper bounds, while the fused
+lower bound (purple region) is the spatial union (maximum value) of the two
+individual lower bounds, resulting in a tighter object scale range estimation.
+(i.e., P2) is then projected through a projection layer to generate
+the semantic map. The process can be formulated as
+¯M = Proj(f(I)[0]),
+(1)
+where Proj denotes the projection layer, consisting of four 256-
+channel convolution layers; f represents a ResNet-50 [45] back-
+bone with FPN [46].
+To drive the training of the label marker, we employ the Pixel
+Spatial Partition Algorithm (details will be discussed in the
+Subsection 3.2) to construct dense targets from sparse point
+annotations. The process can be formalized as
+M = PSPSA(I, S,G,C),
+(2)
+where PSPSA represents Pixel Spatial Partition Sample Assign-
+ment as defined in Algorithm 1. I, S , G, C denote raw image,
+sample points, ground-truth points, ground-truth classes, respec-
+tively. M denotes assigned result, which can be also regarded as
+a pseudo mask.
+By leveraging the above pseudo mask as the ground truth
+target, the label marker enables supervised learning, with Focal-
+Loss [46] used as the loss function for pixel-wise classification
+during training:
+Lpse = Lcls( ¯M, M),
+(3)
+where ¯M, M denote predicted semantic map and pseudo mask
+target, respectively.
+After training, the label marker performs inference on the
+entire training set to generate dense semantic map. Compared
+with the rule-based masks constructed from sparse point anno-
+tations and raw image, model-generated ones exhibit stronger
+robustness and reliability. Critically, the generated maps provide
+full-image coverage, and even previously ignored regions with-
+out class assignments also receive appropriate class predictions,
+enabling easier perception of object shapes and scales. On the
+generated semantic maps, we employ the Semantic Spatial Box
+Extraction Algorithm (details will be discussed in the Subsection
+3.3) to obtain pseudo labels. The process is formalized as
+B, C = SSPBE( ¯M,G,C),
+(4)
+Algorithm 1 Pixel Spatial Partitioning Sample Assignment
+Input: Raw image I ∈RH×W×3, GT points G ∈RK×2, GT
+classes C ∈ZK×1
+Output: Assignment result M
+∈
+ZN×1, where M[i]
+∈
+{ign, bg, 1, ..., Ncls}
+1: Step 1: Dynamic Radius-based Assignment
+2: for j ←1 to K do
+3:
+T[j] ←mini,j ∥G[j] −G[i]∥▷Estimate radius for each
+gt based on distance with nearest neighbor
+4: end for
+5: for i ←1 to N do
+6:
+( ¯d, ¯j) ←arg min j ∥S [i] −G[j]∥
+7:
+τ−←T[¯j]; τ+ ←fixed hyperparameter
+8:
+if ¯d < τ+ then
+9:
+M[i] ←C[¯j]
+10:
+else if ¯d > τ−then
+11:
+M[i] ←bg
+12:
+else
+13:
+M[i] ←ign
+14:
+end if
+15: end for
+16: Step 2: Spatial Partation-based Assignment
+17: P ←SpatialPartition(G)
+18: R ←RegionGrowing(P,G, I)
+19: V ←ValidateRegions(R) ▷Mark area-outlier regions
+20: for i ←1 to N do
+21:
+¯j ←RegionOf(R, S [i]) ▷Extract region of i-th sample
+22:
+if M[i] = ign then
+23:
+if j ∈[1, ..., Ncls] and V[ j] then
+24:
+M[i] ←C[¯j]
+25:
+else if IsBoundary(S [i], P) then
+26:
+M[i] ←bg
+27:
+end if
+28:
+end if
+29: end for
+returns M
+where SSPBE represents Semantic Spatial Partition Box Extrac-
+tion as defined in Algorithm 2. ¯M, G, C denote predicted seman-
+tic map, ground-truth points, ground-truth classes, respectively.
+B, C denote extracted pseudo boxes and classes.
+Finally, we utilize the pseudo-labels to train an additional stan-
+dard detector, and the training loss function remains consistent
+with the conventional formulation:
+Ldet = Lbox( ¯B, B) + Lcls( ¯C, C),
+(5)
+where ¯B, ¯C denote predicted boxes and classes, respectively;
+B, C denote pseudo boxes and classes, respectively. It is worth
+noting that both the class loss Lcls and box loss Lbox actually
+performed on dense prediction and targets, and the box loss Lbox
+is only computed for positive samples. The formula here is a
+simplified expression for clarity.
+3.2. Pixel Spatial Partition based Sample Assignment
+Sample assignment aims to surpass sparse point annotations
+by providing abundant training samples for the label marker.
+To this end, we designed the Pixel Spatial Partitioning-based
+Sample Assignment (PSPSA) as described in Algorithm 1,
+which comprises two core steps: dynamic radius-based assign-
+ment and pixel spatial partition-based assignment. This design
+seeks to maximize the exploitation of supervisory information
+5
+
+
+--- 第6页 ---
+Ins Mask
+Ins Mask
+Ins Mask
+Ins Mask
+Decoupled Sem
++Pts+Part
+Img+Pts+Part
+Img+Pts
+Merged Sem
++Pts+Part
+CLASSES
+Figure 5: Instance extraction details. The first row depicts four settings, and
+the second row presents the corresponding results of instance masks, where
+img denotes raw image, pts denotes ground-truth points, part denotes spatial
+partition and ins denotes instance. Without scale constraints from spatial partition
+boundaries, instance masks derived via region growing on the raw image are
+prone to arbitrary over-expansion. With spatial partitioning, both raw image
+and merged semantic map-based instance extraction perform significantly better.
+Furthermore, class-decoupled semantic map enables instance masks to achieve
+more accurate shapes and ensures overlapping object groups do not interfere
+with each other.
+implied in images and annotations, as shown in Fig. 3 and Fig.
+4.
+3.2.1. Dynamic radius-based Assignment
+In dynamic radius-based sample assignment (Lines 2-16 in
+Algorithm 1), the core task is to determine the lower and upper
+bounds of object scales. For the lower bound, zero represents
+the most conservative estimation. Fundamentally, we assume
+that a small region around the annotation point should belong to
+the object; thus, the lower bound is tightened from 0 to a small
+positive value (default threshold: τ+ = 5). For the upper bound,
+we estimate it for each ground-truth (GT) point based on its
+distance to the nearest neighboring GT point. The value defines
+the maximum plausible size of the object, and the regions be-
+yond this radius are confidently classified as background. This
+assumption is grounded in the fact that objects in remote sensing
+images rarely overlap under bird’s-eye view. When the current
+object reaches its maximum size while the adjacent object be-
+comes minimal, the adjacent object is reduced to a point, and
+the current object exactly envelopes it.
+After defining the lower and upper bounds, we can obtain the
+initial sample assignment results. For each sample, if its distance
+to the nearest ground-truth (GT) point is smaller than the lower
+bound, it is marked as a positive sample; if the distance exceeds
+the upper bound, it is marked as a negative sample; otherwise,
+it is treated as an ignored sample. Ignored samples do not
+contribute to the model’s loss computation, and their final class
+labels are determined by the trained model. The entire operation
+can be formalized as
+M[i] =
+
+C[¯j]
+if ¯d < τ+;
+bg
+if ¯d > τ−;
+ign
+otherwise,
+(6)
+where ¯d denotes the distance between i-th sample with the near-
+est ¯j-th gt; τ+, τ−denote the lower & upper scale bounds, re-
+spectively. C[¯j] denotes the class of ¯j-th gt; bg, ign denote
+background & ignored sample. The above strategy is also men-
+tioned in PointOBB-v2[10], which is equivalent to only selecting
+high-quality samples for training and then using the model to
+generalize low-quality samples, thereby obtaining reliable mask
+predictions.
+3.2.2. Spatial partition-based Assignment
+The above strategy estimates the lower and upper bounds of
+scale via extreme cases, resulting in ignores many exploitable
+samples, whereas the bounds can actually be tightened further.
+To this end, we propose spatial partitioning-based assignment
+(Lines 17–30 in Algorithm 1), whose core operations are spatial
+partitioning and region growing.
+Spatial partitioning is used to further estimate the upper bound
+by assigning each sample in the space to the nearest gt instance,
+fully filling the space with these instance regions. This assumes
+that adjacent objects at most touch rather than contain each other,
+which better aligns with most scenarios, not just edge cases. In-
+tuitively, instance regions from spatial partitioning are generally
+mutually exclusive polygons, whereas those from dynamic ra-
+dius are overlapping circles. The classic computational geometry
+Voronoi [47] method essentially performs similar operations and
+avoids regional fragmentation through global optimization. The
+entire operation can be formalized as
+P = SpatialPartition(G),
+(7)
+where P denotes partition result, G denote ground-truth points.
+Region growing, meanwhile, is employed to refine the lower
+bound. It gradually expands regions from seed points (i.e., an-
+notation points) using low-level image information, effectively
+augmenting positive samples. This approach is well-suited for
+remote sensing images, where objects under bird’s-eye view
+typically exhibit simple visual appearances, consistent color and
+texture within objects, and distinct differences from the back-
+ground. Additionally, spatial partitioning boundaries isolate
+multiple seed points during growth, preventing excessive region
+expansion, as shown in Fig. 5. The entire operation can be
+formalized as
+R = RegionGrowing(P,G, I),
+(8)
+where R denotes growing result; P, G, I denote partition result,
+ground-truth points and raw image, respectively.
+Ultimately, both upper and lower scale bounds are tightened,
+upgraded from isotropic to anisotropic, and better aligned with
+the requirements of rotated object detection tasks. The new
+operation can be formalized as
+M[i] =
+
+C[¯j]
+if ¯d < ¯τ+(θ);
+bg
+if ¯d > ¯τ−(θ);
+ign
+otherwise,
+(9)
+where θ denotes the oriented angle of the i-th sample relative to
+the ¯j-th gt point; ¯τ+(θ), ¯τ−(θ) represent the θ-orient distance be-
+tween gt point and its and lower boundary curve (region growing
+outline) and upper boundary curve (spatial partition boundary),
+respectively.
+6
+
+
+--- 第7页 ---
+Algorithm 2 Semantic Spatial Partitioning Box Extraction
+Input: Semantic map ¯M ∈R ¯H× ¯W×Ncls, Sample points S ∈RN×2,
+GT points G ∈RK×2, GT classes C ∈ZK×1
+Output: Pseudo boxes B ∈RK×5, Pseudo classes C ∈RK×1
+1: Initialize B ←∅; C ←∅
+2: for c ←1 to Ncls do
+3:
+Step 1: Class-wise Spatial Partitioning
+4:
+¯Mc ←Norm( ¯M[c]) ▷Normalize class-c semantic map
+5:
+Gc ←Select GT points belong to class-c
+6:
+Gcc ←Select GT points belong to compatible class-cc
+7:
+Pc ←SpatialPartition(Gc ∪Gcc)
+8:
+Ps ←ScoreThresholding(Fc, τ) ▷Seed preassignment
+9:
+Rc ←RegionGrowing(Pc ∩Ps,Gc, ¯Mc)
+10:
+Step 2: Instance Box Conversion
+11:
+for k ←1 to |Gc| do
+12:
+M ←InstanceOf(Rc, k) ▷Extract k-th instance mask
+13:
+b ←Mask2RBox(M,Gc[k])
+14:
+B ←B ∪{b}; C ←C ∪{c}
+15:
+end for
+16: end for
+17: return B, C
+3.2.3. Assignment results fusion
+Further, we integrate the two strategies for sample assignment
+to complement each other, as shown in Fig. 4. For upper bounds,
+we take the smaller value, as ¯τ−(θ) may unreliably extend to
+spatial boundaries without nearby objects in the θ-direction. For
+lower bounds, we adopt the larger value. Considering similar
+scales of same-class objects, we filter obviously abnormal re-
+gions by growth area, reverting the lower bound to a fixed radius
+τ+ in such cases. The final operation can be formalized as
+M[i] =
+
+C[¯j]
+if ¯d < max(τ+, ¯τ+(θ));
+bg
+if ¯d > min(τ−, ¯τ−(θ)).
+ign
+otherwise
+(10)
+3.3. Semantic Spatial Partition based Box Extraction
+Bounding box extraction aims to separate individual instances
+from dense masks, thereby upgrading point annotations to com-
+plete box annotations and supervising detector learning. To this
+end, we designed the Semantic Spatial Partitioning-based Box
+Extraction (SSPBE) as described in Algorithm 2, which consists
+of two core steps: class-wise spatial partitioning and instance
+box conversion. This design aims to fully leverage the potential
+of semantic mask learning, as shown in Fig. 5.
+3.3.1. Class-wise Spatial Partitioning
+Class-wise spatial partitioning (Line 2–10 in Algorithm 2), a
+pivotal step in pseudo-label generation, aims to separate indi-
+vidual object masks from semantic maps. Here, we reuse the
+pipeline of spatial partitioning with region growing, but apply it
+to decoupled semantic maps, as shown in Fig. 3.
+Firstly, the predicted semantic map is class-wise splited and
+normalized to restore the predictive confidence of classes whose
+absolute numeric are suppressed by inter-class interference,
+thereby reducing interference during region growing, especially
+for nested category combination (e.g., harbor&ship or ground-
+track-field&soccer-ball-field in the DOTA dataset). Secondly,
+Algorithm 3 Mask2Rbox (pca-minmax)
+Input: Instance mask points M ∈RN×2, GT points g ∈R2,
+Output: Rotated bounding box b ∈R5
+1: U, Σ, V ←PCA(M)
+2: θ ←arctan(V1,0/V0,0) ▷Compute rotation angle
+3: c ←Mean(M) if g is none else g
+4: P′ ←(P −c) · V ▷Project points to PCA basis
+5: l, d ←Min(P′) ; r, t ←Max(P′)
+6: w ←2 · max(|l|, |r|) ; h ←2 · max(|t|, |d|)
+7: b ←(cx, cy, w, h, θ)
+8: return b
+for each category, we select objects of the current class and its
+compatible categories to perform spatial partitioning as
+Pc = SpatialPartition(Gc ∪Gcc),
+(11)
+where Gc, Gcc denote ground-truth points of class-c and its
+compatible class-cc. This approach still fully leverages the non-
+overlapping characteristic of most objects (even across different
+classes), while mitigating interference from a few incompatible
+(i.e., nested layout) category groups.
+Additionally, probabilistic scores in semantic maps serve as a
+filtering criterion to eliminate low-confidence regions (default
+threshold: τ = 0.3) during instance extraction. Finally, we
+perform region growing on the current class’s semantic map to
+obtain instances mask for each category, as shown in Fig. 5 and
+following:
+Rc = RegionGrowing(Pc ∩Ps,Gc, ¯Mc),
+(12)
+where Pc, Ps denote partition result and score-based filter result,
+respectively; Gc, Mc denote ground-truth points and semantic
+map of class-c, respectively.
+3.3.2. Instance box conversion
+Instance box conversion (Line 11-18 in Algorithm 2) is the
+last step of pseudo-label generation, converting instances from
+mask to rotated bounding boxes. Conventionally, numerous prior
+works [25, 42] have employed the off-the-shelf minAreaRect()
+method in OpenCV toolbox. This method utilizes the Rotating
+Calipers algorithm [48] to compute the minimum-area bounding
+rectangle for a point set by enumerating edges of its convex hull.
+However, we discern that for several man-made objects (e.g.,
+airplane & helicopter), the desired orientation of the rotated
+rectangle typically aligns with the object’s symmetry axis, but
+such a criterion frequently unfulfilled by minAreaRect().
+To address this limitation, we introduce a new Mask2Rbox
+method named PCA-MinMax, as delineated in Algorithm 3. For
+each instance mask, our approach first derives the principal di-
+rection via Principal Component Analysis (PCA). Subsequently,
+we compute the minimum and maximum coordinates of points
+along this principal direction and its orthogonal axis to construct
+the bounding box. By incorporating the spatial distribution of
+points, this strategy tends to ensure that the resulting box orien-
+tation closely matches the object’s symmetry axis.
+7
+
+
+--- 第8页 ---
+4. Experiments
+4.1. Datasets
+We explored diverse remote sensing image datasets in our
+extensive experiments, including DOTA-v1.0/v1.5/v2.0 [49] and
+RSAR [50].
+DOTA [49] is one of the most popular datasets for oriented ob-
+ject detection in aerial images, comprising RGB and grayscale
+images, with the former sourced from Google Earth and Cy-
+cloMedia, and the latter derived from the panchromatic bands
+of GF-2 and JL-1 satellite imagery. Collected across diverse
+sensors and platforms, the dataset’s images span sizes from
+800×800 to 20,000×20,000 pixels, depicting objects with wide-
+ranging scales, orientations, and shapes. It currently includes
+three versions:
+• DOTA-v1.0 includes 2,806 images, and 188,282 instances,
+with data split into training (1/2), validation (1/6), and test-
+ing (1/3) sets. It contains 15 classes: Plane (PL), Baseball
+diamond (BD), Bridge (BR), Ground track field (GTF),
+Small vehicle (SV), Large vehicle (LV), Ship (SH), Ten-
+nis court (TC), Basketball court (BC), Storage tank (ST),
+Soccer-ball field (SBF), Roundabout(RA), Harbor (HA),
+Swimming pool (SP) and Helicopter (HC).
+• DOTA-v1.5 retains the same image pool but adds anno-
+tations for extremely small instances (⩽10 pixels) and in-
+troduces a new category, container crane (CC), totaling
+403,318 instances.
+• DOTA-v2.0 further expands the dataset with additional
+Google Earth, GF-2 satellite, and aerial images, featuring
+18 categories—including newly added airport (AP) and
+helipad (HP)—across 11,268 images and 1,793,658 in-
+stances. The images are partitioned into training (1,830
+images, 268,627 instances), validation (593 images, 81,048
+instances), test-dev (2,792 images, 353,346 instances).
+RSAR [50] is the largest multi-class rotated object detection
+dataset for Synthetic Aperture Radar (SAR) imagery to date.
+RSAR comprises 95,842 images, including 78,837 in the training
+set, 8,467 in the validation set, and 8,538 in the test set. It covers
+six typical classes: Ship (SH), Aircraft (AI), Car (CA), Tank
+(TA), Bridge (BR), and Harbor (HA). Officially, all images are
+cropped to 800×800 pixels.
+4.2. Implementation Details
+All experiments are conducted on NVIDIA RTX 3090 GPUs
+using PyTorch 1.10.0 and the rotation detection toolkit MMRo-
+tate 0.3.4 [51]. To ensure fairness, training configurations for
+all experiments generally follow the baseline PointOBB-v2 and
+other related works. The detector is implemented using the stan-
+dard ResNet50-FPN-FCOS framework, trained with a standard
+1× schedule (12 epochs) on all datasets. The label marker adopts
+the same architectural backbone as the detector but removes the
+box branch; its training schedule is halved to 0.5× epochs for
+all datasets. For both the detector and the label marker, an SGD
+optimizer is employed, initialized at 1e-2 for a batch size of 16,
+with a 500-iteration warm-up period and learning rate decay by
+a factor of 10 at each step. Data augmentation only employs
+random flipping. All experiments are evaluated without multi-
+scale technique [51], and Average Precision (AP) is adopted as
+the primary metric. Regarding class compatibility matrix, any
+two classes are regarded as compatible by default. In the DOTA
+dataset series, exceptions only apply to four pairs: ship&harbor,
+ground-track-field&soccer-ball-field, plane&airport, and heli-
+copter&helipad. In the RASR dataset, the only exception is the
+pair ship&harbor. These settings are based on the observation
+that objects in these pairs frequently exhibit nested or heavily
+overlapped layouts in remote sensing scenes.
+4.3. Main results on DOTA-v1.0
+Table 1 provides a detailed class-by-class comparison with
+various state-of-the-art (SOTA) methods on the most classic
+dataset DOTA-v1.0 in the field. Under the point supervision
+track, we further subdivide it according to the model paradigm
+(teacher-student vs. simple model). In terms of the overall met-
+ric mAP, SSP achieves significant improvement from 41.68 (of
+the baseline method PointOBB-v2) to 48.51, and outperforms
+the SAM-based PMS-SAM-RSD method (48.41 vs. 46.00). Fur-
+thermore, even when directly competing in performance with
+methods based on the teacher-student paradigm, SSP still holds
+its own. It first markedly outperforms PointOBB, Point2RBox,
+and PointOBB-v3 (48.41 vs. 30.08 vs. 34.07 vs. 41.29), and
+achieves performance comparable to Point2RBox-v2 (48.41 vs.
+51.00). Notably, these competing methods generally require
+far longer training times and much higher GPU memory con-
+sumption (see Table 3 for details); PointOBB-v3, in particular,
+requires an extensive 24 training epochs. Additionally, the per-
+formance can be further improved by using a more powerful
+detector, e.g., 50.00% mAP with ORCNN detector and 50.81%
+mAP with ReDet detector. Notably, our method outperforms
+the baseline PointOBB-v2 significantly across diverse scene
+categories, particularly for ground-track-field (GTF) (42.0 vs.
+36.2), basketball-court (BC) (68.3 vs. 62.2), soccer-ball-field
+(SBF) (33.3 vs. 12.1), and swimming-pool (SP) (55.9 vs. 43.7).
+This improvement stems from integrating dense arrangement
+priors via spatial partitioning and leveraging similar appearance
+features through region growing—mechanisms particularly ef-
+fective for the aforementioned categories. Even harbors (HB),
+typical large-aspect-ratio objects, demonstrate substantial gains
+(30.4 vs. 8.1). However, bridge (BR) detection performance re-
+mains poor, on par with PointOBB-v2. Dataset analysis reveals
+two key insights: 1) Harbors inhabit dense scenes, while bridges
+appear in sparse environments; 2) Harbors are surrounded by
+oceans with distinct foreground-background contrasts, whereas
+bridges connect to roads, often confused with road segments.
+These characteristics hinder bridges from benefiting from spatial
+partitioning and region growing, leading to subpar performance.
+These findings provide us with deeper understanding of our
+method.
+4.4. More results on other datasets
+Table 2 provides an overall performance comparison with var-
+ious state-of-the-art methods on other common datasets. On the
+8
+
+
+--- 第9页 ---
+Methods
+Epochs1
+PL2
+BD
+BR
+GTF
+SV
+LV
+SH
+TC
+BC
+ST
+SBF
+RA
+HA
+SP
+HC
+mAP
+▼RBox-supervised OOD
+RetinaNetICCV’17 [46]
+12
+88.2
+77.0
+45.0
+69.4
+71.5
+59.0
+74.5
+90.8
+84.9
+79.3
+57.3
+64.7
+62.7
+66.5
+39.6
+68.69
+GWDICML’21[26]
+12
+89.3
+75.4
+47.8
+61.9
+79.5
+73.8
+86.1
+90.9
+84.5
+79.4
+55.9
+59.7
+63.2
+71.0
+45.4
+71.66
+FCOSICCV’19 [17]
+12
+89.1
+76.9
+50.1
+63.2
+79.8
+79.8
+87.1
+90.4
+80.8
+84.6
+59.7
+66.3
+65.8
+71.3
+41.7
+72.44
+S2A-NetAAAI’22 [22]
+12
+89.2
+83.0
+52.5
+74.6
+78.8
+79.2
+87.5
+90.9
+84.9
+84.8
+61.9
+68.0
+70.7
+71.4
+59.8
+75.81
+▼HBox-supervised OOD
+H2RBoxICLR’23 [5]
+12∗
+88.5
+73.5
+40.8
+56.9
+77.5
+65.4
+77.9
+90.9
+83.2
+85.3
+55.3
+62.9
+52.4
+63.6
+43.3
+67.82
+EIE-DetTETCI’24[7]
+12∗
+87.7
+70.2
+41.5
+60.5
+80.7
+76.3
+86.3
+90.9
+82.6
+84.7
+53.1
+64.5
+58.1
+70.4
+43.8
+70.10
+H2RBox-v2NIPS’23 [6]
+12∗
+89.0
+74.4
+50.0
+60.5
+79.8
+75.3
+86.9
+90.9
+85.1
+85.0
+59.2
+63.2
+65.2
+70.5
+49.7
+72.31
+▼Point-supervised OOD (Teacher-student Model)
+P2BNet+H2RBoxICLR’23 [12, 5]
+12∗+ 12
+24.7
+35.9
+7.1
+27.9
+3.3
+12.1
+17.5
+17.5
+0.8
+34.0
+6.3
+49.6
+11.6
+27.2
+18.8
+19.63
+P2BNet+H2RBox-v2NIPS’23 [12, 6]
+12∗+ 12
+11.0
+44.8
+14.9
+15.4
+36.8
+16.7
+27.8
+12.1
+1.8
+31.2
+3.4
+50.6
+12.6
+36.7
+12.5
+21.87
+Point2RBoxCVPR’24 [9]
+12∗
+62.9
+64.3
+14.4
+35.0
+28.2
+38.9
+33.3
+25.2
+2.2
+44.5
+3.4
+48.1
+25.9
+45.0
+22.6
+34.07
+Point2RBox+SK†CVPR’24 [9]
+12∗
+53.3
+63.9
+3.7
+50.9
+40.0
+39.2
+45.7
+76.7
+10.5
+56.1
+5.4
+49.5
+24.2
+51.2
+33.8
+40.27
+PointOBBCVPR’24 [8]
+24∗+ 12
+26.1
+65.7
+9.1
+59.4
+65.8
+34.9
+29.8
+0.5
+2.3
+16.7
+0.6
+49.0
+21.8
+41.0
+36.7
+30.08
+PointOBB-v3IJCV’25 [11]
+24∗
+30.9
+39.4
+13.5
+22.7
+61.2
+7.0
+43.1
+62.4
+59.8
+47.3
+2.7
+45.1
+16.8
+55.2
+11.4
+41.29
+PointOBB-v3IJCV’25 [11]
+24∗+ 12
+52.9
+54.4
+21.3
+52.7
+65.6
+44.9
+67.8
+87.2
+26.7
+73.4
+32.6
+53.3
+39.0
+56.4
+10.2
+49.24
+Point2RBox-v2CVPR’25[41]
+12∗
+78.4
+52.7
+8.3
+40.9
+71.0
+60.5
+74.7
+88.7
+65.5
+72.1
+24.4
+26.1
+30.1
+50.7
+21.0
+51.00
+Point2RBox-v2CVPR’25 [41]
+12∗+ 12
+88.0
+72.6
+8.0
+46.2
+79.6
+76.3
+86.9
+89.1
+79.7
+82.9
+26.2
+45.3
+45.8
+66.3
+46.3
+62.61
+▼Point-supervised OOD (Simple Model)
+Point2Mask-RBoxCVPR’23 [52]
+12
+4.0
+23.1
+3.8
+1.3
+15.1
+1.0
+3.3
+19.0
+1.0
+29.1
+0.0
+9.5
+7.4
+21.1
+7.1
+9.72
+PointOBB-v2ICLR’25 [10]
+6 + 12
+64.5
+27.8
+1.9
+36.2
+58.8
+47.2
+53.4
+90.5
+62.2
+45.3
+12.1
+41.7
+8.1
+43.7
+32.0
+41.68
+PMS-SAM-RSD†EL’25 [13]
+12
+69.0
+39.5
+6.7
+44.8
+64.7
+71.9
+79.6
+79.8
+2.7
+60.0
+12.1
+32.6
+39.6
+44.8
+42.5
+46.00
+SSP(FCOSR)Ours
+6 + 12
+78.1
+51.6
+0.0
+42.0
+51.2
+26.9
+54.5
+90.0
+68.3
+73.2
+33.3
+35.8
+30.4
+55.9
+34.3
+48.41
+SSP(ORCNN)Ours
+6 + 12
+80.1
+55.3
+0.3
+47.7
+51.0
+32.8
+53.8
+90.4
+73.6
+74.8
+38.8
+26.8
+32.5
+53.1
+38.9
+50.00
+SSP(ReDet)Ours
+6 + 12
+80.3
+58.3
+0.3
+45.9
+48.1
+30.6
+54.0
+90.3
+76.3
+75.2
+41.6
+26.9
+40.0
+56.8
+37.7
+50.81
+†Using strong priors. Point2RBox+SK: One-shot sketches for each class; PMS-SAM-RSD: SAM.
+1∗indicates data passes through teacher&student two models thereby doubling the equivalent epochs; + denotes two-stage training.
++ denotes two-stage training under the pseudo-label paradigm.
+2PL: Plane, BD: Baseball diamond, BR: Bridge, GTF: Ground track field, SV: Small vehicle, LV: Large vehicle, SH: Ship, TC: Tennis court,
+BC: Basketball court, ST: Storage tank, SBF: Soccer-ball field, RA: Roundabout, HA: Harbor, SP: Swimming pool, HC: Helicopter.
+Table 1: Detection performance of each category on the DOTA-v1.0 and the mean mAP of all categories.
+Methods
+Epochs1
+DOTA-v1.0
+DOTA-v1.5
+DOTA-v2.0
+RSAR
+▼RBox-supervised OOD
+RetinaNetICCV’17 [46]
+12
+68.69
+60.57
+47.00
+57.67
+GWDGWD’21 [26]
+12
+71.66
+63.27
+48.87
+57.80
+FCOSICCV’19 [17]
+12
+72.44
+64.53
+51.77
+66.66
+S2A-NetAAAI’22 [22]
+12
+75.81
+66.53
+52.39
+66.47
+▼HBox-supervised OOD
+H2RBoxICLR’23 [5]
+12
+70.05
+61.70
+48.68
+49.92
+H2RBox-v2NIPS’24 [6]
+12
+72.31
+64.76
+50.33
+65.16
+AFWSTGRS’24 [53]
+12
+72.55
+65.92
+51.73
+-
+▼Point-supervised OOD
+PointOBBCVPR’24 [8]
+24∗+ 12
+30.08
+10.66
+5.53
+13.80
+Point2RBox+SK†CVPR’24 [9]
+12∗
+40.27
+30.51
+23.43
+27.81
+PointOBB-v3IJCV’25 [11]
+24∗
+41.20
+31.25
+22.82
+15.84
+PointOBB-v3IJCV’25 [11]
+24∗+ 12
+49.24
+33.79
+23.52
+22.60
+PointOBB-v2ICLR’25 [10]
+6 + 12
+41.68
+30.59
+20.64
+18.99
+PMS-SAM-RSDEL’25[13]
+12
+46.00
+-
+-
+-
+SSPOurs
+6 + 12
+50.81
+35.93
+29.02
+31.16
+†Using strong priors. Point2RBox+SK: One-shot sketches for each class; PMS-SAM-RSD: SAM.
+1∗indicates data passes through teacher&student two models thereby doubling the equivalent epochs; + denotes two-stage training.
+Table 2: Accuracy (AP50) comparisons on the DOTA-v1.0/1.5/2.0 and RSAR datasets.
+more challenging DOTA-v1.5 and DOTA-v2.0 datasets, which
+consist of more complex scenes and object layouts, our method
+SSP still has a significant advantage over PointOBB-v2 (33.52
+v.s. 30.59, 25.36 v.s. 20.64). On the synthetic aperture radar
+(SAR) image dataset RSAR, our model has achieved a remark-
+able improvement (31.16 v.s. 18.99). This may be because the
+SAR data has characteristics that make the region growing algo-
+rithm, a key component of the model, perform better and achieve
+good results. In summary, our method has achieved consistent
+performance improvements across multiple different datasets,
+further validating the robustness of our approach.
+4.5. Evaluation about training cost
+Table 3 presents the evaluation results regarding the training
+cost of different methods. We strictly adhere to the experi-
+mental settings consistent with those in the same experiment
+9
+
+
+--- 第10页 ---
+Methods
+Epochs
+Train Time(Hours)
+Memory(GB)
+mAP
+Point2RBoxCVPR’24[9]
+12∗
+9.21
+13.17
+40.27
+Point2RBox-v2CVPR’25[41]
+12∗
+10.36
+9.64
+51.00
+PointOBBCVPR’24[8]
+24∗
+22.28
+> 24
+30.08
+PointOBB-v3IJCV’25[11]
+24∗
+24.22
+20.23
+41.29
+PointOBB-v2ICLR’25[10]
+6
+1.43
+5.99
+41.68
+PMS-SAM-RSDEL’25[13]
+12
+-
+-
+46.00
+SSPOurs
+6
+1.91
+5.34
+50.81
+Table 3: Train cost of different methods under 2 NVIDIA 3090 GPUs.
+of PointOBB-v2. Teacher-student models generally have high
+resource consumption. Among them, the Point2Rbox series
+consumes about 10 hours and 10 GB of GPU memory, while
+the PointOBB series even requires approximately 24 hours and
+24GB of GPU memory. As a simple model like PointOBB-v2,
+SSP also only consumes less than 6GB of GPU memory and
+takes merely 2 hours to complete training, thus achieving truly
+efficient training.
+4.6. Ablation Studies
+In order to explore the importance of various design elements
+in model training, we conducted extensive ablation experiments
+on the DOTA-v1.0 dataset, and report the performance of pseudo-
+labels on the training set and the performance of the downstream
+detector on the test set. For the performance of pseudo-labels,
+in addition to the mAP metric, we also provided the mIoU
+metric as additional reference. This follows the experiment
+protocol in previous works [8, 10]. Since the pseudo-labels
+are actually in strict match with the true annotations, the mIoU
+can more directly reflect the quality of the labels. Note that
+during selection of the best model setting, we primarily refer
+to pseudo-label metrics for convenience. However, empirical
+results show that neither the mAP nor the mIoU of pseudo-
+labels can absolutely reliably reflect the downstream detection
+performance, so the mAP of detection is also reported in the
+paper.
+4.6.1. Different sample assignment strategy
+We conducted an ablation study to explore the impact of the
+sample assignment strategy on the detection performance, as
+shown in Table 4. Pos-radius means regarding region near the
+object center as positive samples; Neg-radius refers to treating
+areas outside the dynamic radius estimated by the layout as neg-
+ative samples; Pos-growing denotes taking the instance mask
+obtained through spatial partitioning with region growing as pos-
+itive samples; Neg-partition signifies regarding spatial partition-
+ing boundaries as negative samples, as shown in Fig. 4. Results
+show that relying solely on the original pos-radius strategy led
+to extremely limited performance (12.88 on mAP@DET). How-
+ever, by introducing neg-radius, performance was significantly
+enhanced (20.74 v.s. 12.88 mAP@DET) due to the reduction
+of numerous erroneous negative samples. Upon introducing
+pos-growing, more refined object shapes were obtained during
+sample allocation, resulting in a improvement in performance
+(43.05 v.s. 20.74 on mAP@DET). Finally, with the addition
+of neg-partition, adjacent objects became easier to distinguish,
+Pos-radius
+Neg-radius
+Pos-growing
+Neg-partition
+PSE
+DET
+mIoU
+mAP
+mAP
+✓
+36.11
+12.40
+12.88
+✓
+✓
+38.79
+16.89
+20.74
+✓
+✓
+✓
+47.13
+32.74
+43.05
+✓
+✓
+✓
+✓
+49.51
+36.80
+48.41
+Table 4: Ablation study of sample assignment.
+Pos-center
+Neg-boundary
+Pos/Neg-semantic
+PSE
+DET
+mIoU
+mAP
+mAP
+✓
+43.91
+27.39
+37.57
+✓
+✓
+48.43
+33.20
+45.43
+✓
+✓
+✓
+49.51
+36.80
+48.41
+Table 5: Ablation study of semantic spatial partition.
+yielding a modest further enhancement (48.41 v.s. 43.05 on
+mAP@DET).
+4.6.2. Spatial partition with different semantic strategy
+We conducted an ablation study to explore the impact of the se-
+mantic spatial partitioning strategy on the detection performance,
+as shown in Table 5. Pos-center denotes just selecting central
+points as positive samples for region growing; Neg-boundary
+refers to introducing spatial partitioning boundaries as negative
+samples for region growing; Pos/Neg-semantic utilizes seman-
+tic scores to additionally pre-assign a portion of positive and
+negative samples. The results show that spatial partitioning
+boundaries can significantly improve the instance extraction ef-
+fect, thereby enhancing the detection performance (45.43 v.s.
+37.57 on mAP@DET). On this basis, pre-assigning positive and
+negative samples by leveraging semantic scores can further im-
+prove detection performance, albeit relatively slightly (48.41 v.s.
+45.43 on mAP@DET). This may be because partitioning bound-
+aries have already substantially reduced the scope of region
+growing, and its role heavily overlaps with that of the semantic
+score.
+4.6.3. Instance mask generation from different sources
+We conducted an ablation study to explore the impact of the
+source of instance masks on the detection performance, as shown
+in Table 6. Utilizing the spatial partitioning with region growing
+algorithms, we carried out instance extraction on the original
+image, the merged semantic map, and the decoupled semantic
+map respectively, and then converted them into bounding boxes
+as pseudo labels. The results show that, compared with the
+original image, directly performing operations on the aggregated
+semantic map does not bring improvements (30.81 v.s. 34.66 on
+mAP@DET), but semantic decoupling can release the potential
+of the semantic map and yield significant improvements (48.41
+v.s. 30.81 on mAP@DET).
+4.6.4. Instance box extraction with different methods
+We conducted an ablation study to explore the impact of
+the instance bounding box extraction method on the detection
+performance, as shown in Table 7. The most basic approach
+is the binarization method, which binarizes the semantic map
+10
+
+
+--- 第11页 ---
+Instance Source
+PSE
+DET
+mIoU
+mAP
+mAP
+raw-image
+41.68
+24.43
+34.66
+merged-semantic
+42.10
+23.69
+30.81
+decoupled-semantic
+49.51
+36.80
+48.41
+Table 6: Ablation study of instance mask source.
+Instance extraction
+PSE
+DET
+mIoU
+mAP
+mAP
+binarization
+43.93
+27.31
+37.64
+oriented-search
+46.31
+30.27
+42.80
+spatial-partition
+49.51
+36.80
+48.41
+Table 7: Ablation study of instance box extraction.
+Annotation offsets
+PSE
+DET
+mIoU
+mAP
+mAP
+10%
+48.36
+35.21
+45.79
+20%
+45.43
+30.94
+42.20
+30%
+42.05
+19.92
+38.79
+Table 8: Ablation study of annotation offsets.
+01
+07
+13
+02
+03
+08
+09
+14
+15
+04
+05
+06
+12
+11
+17
+18
+16
+10
+PL
+LV
+BD
+BR
+GTF
+SV
+SH
+TC
+BC
+ST
+SBF
+RA
+HA
+SP
+HC
+CC
+AP
+HP
+Figure 6: Visualized detection results on DOTA datasets. Image #01∼#12 are from DOTA-v1.0, and the other are from DOTA-v1.5/v2.0.
+01
+02
+03
+04
+05
+06
+Ship
+Tank
+Bridge
+Aircraft
+Harbor
+Car
+Figure 7: Visualized detection results on RSAR dataset.
+based on a fixed threshold to obtain instance masks, and further
+converts them into boxes as pseudo-labels. Due to its inability to
+effectively overcome interference among multiple instances and
+the impact of noise, this method exhibits the poorest performance
+(37.64 on mAP@DET). Employing the oriented-search method
+used in PointOBB-v2, which involves estimating the direction
+and then searching for the object boundaries in that direction,
+can achieve a significant improvement (42.80 vs. 37.64 on
+mAP@DET). Furthermore, by adopting the spatial partition
+with region growing proposed in this paper, the results can be
+further enhanced (48.41 v.s. 42.80 mAP@DET).
+4.6.5. Point annotation of different offsets
+We conducted an ablation study to explore the impact of an-
+notation point offset on the detection performance, as is shown
+in Table 8. Following the implementation in previous works
+[6, 9, 10], we randomly offset the annotation points within the
+range from 10% to 30% of the object’s width and height. The
+result shows that a slight offset of 10% has a negligible impact
+on the detection performance (45.79 v.s. 48.41 on mAP@DET).
+However, when the offset reaches 30%, the accuracy signifi-
+cantly decreases (36.05 v.s. 48.41 on mAP@DET), but it is still
+higher than some methods without offset, such as PointOBB
+(38.79 v.s. 30.08) and Point2RBox (38.79 v.s. 34.07). This
+indicates that our method possesses a certain level of robustness,
+such that annotation points only need to be roughly located near
+the object center rather than strictly at the geometric center.
+4.7. Visualized Analysis
+We provide some visualized detection results on the DOTA-
+v1.0/v1.5/v2.0 dataset as shown in Fig. 6 and RSAR dataset as
+shown in Fig. 7. While the model is trained under point super-
+vision, it still demonstrates satisfactory detection performance
+11
+
+
+--- 第12页 ---
+01
+02
+03
+04
+05
+06
+Figure 8: Bad cases about bridge on DOTA dataset.
+in these typical scenes, with only slight deviations in scale and
+orientation. Notably, even for dense scenes with nested ob-
+jects (e.g., ships berthed in harbors in Fig. 6(image #09)), our
+class-decoupled partition and category compatibility design ef-
+fectively eliminate mutual detection interference between paired
+categories. We also conduct bad case analysis for bridges, whose
+mAP is significantly lower than other categories. As shown in
+Fig. 8, bridges exhibit diverse shapes and significant aspect
+ratio variations. Missing objects are prevalent, and even detected
+instances are often classified as false positives due to extremely
+low IoU with ground truth. This is an issue commonly encoun-
+tered in current point-supervised methods, warranting urgent
+resolution in future research.
+5. Conclusion
+In this paper, we explored the task of point-supervised ori-
+ented object detection within the simple-model paradigm. We
+identified two major issues in the previous state-of-the-art meth-
+ods, i.e., 1) inadequate sample assignment for mask learning,
+and 2) unstable instance discrimination for box extraction. To
+address these problems, we proposed a training-efficient method
+named SSP, with its core focusing on spatial partitioning with re-
+gion growing. It introduces strong prior knowledge through rule-
+based sample assignment and then filters label noise via model
+learning to obtain reliable boxes. SSP fully retains the native
+training efficiency of simple-model paradigm while significantly
+improving detection performance. It achieves +6.73% mAP im-
+provement compared with the baseline method PointOBB-v2 on
+the DOTA-v1.0 dataset, while requiring only 2 hours of training
+time and 6 GB of GPU memory. Experiments on more datasets
+and detectors further verified the effectiveness of this method.
+While our SSP framework achieves a favorable efficiency-
+performance trade-off for point-supervised oriented object de-
+tection in typical scenarios, it has inherent limitations. Our
+method is built on two widely-validated priors for most ortho-
+graphic scenes: minimal intra-class object overlap, and dis-
+tinguishable foreground-background appearance. We design a
+class-decoupled partition strategy to eliminate possible cross-
+class overlap interference, and perform region growing based
+on model-learned semantic features to suppress imaging noise
+interference. Despite these designs, performance may degrade in
+extreme prior-violating scenarios (e.g., dense intra-class overlap,
+background-homogeneous bridges). Additionally, pre-defined
+category compatibility pairs need extra domain priors for unseen
+dataset generalization, and extreme noise/ultra-low resolution
+may still cause performance fluctuations. These common chal-
+lenges for rule-based weakly supervised pseudo-labeling also
+inform our future work.
+Acknowledgements
+This work is supported by National Key R&D Program of
+China (2022YFD2001601), National Natural Science Founda-
+tion of China (62372433) and Zhejiang Provincial Natural Sci-
+ence Foundation of China (LQN25F020015).
+References
+[1] S. Gui, S. Song, R. Qin, Y. Tang, Remote sensing object detection in the
+deep learning era—a review, Remote Sensing 16 (2) (2024) 327.
+[2] H. Xu, Q. Zhao, Y. Ma, X. Li, P. Yuan, B. Feng, C. Yan, F. Dai, Pandora:
+A panoramic detection dataset for object with orientation, in: European
+conference on computer vision, Springer, 2022, pp. 237–252.
+[3] F. Naiemi, V. Ghods, H. Khalesi, Scene text detection and recognition: a
+survey, Multimedia Tools and Applications 81 (14) (2022) 20255–20290.
+[4] J. Mao, S. Shi, X. Wang, H. Li, 3d object detection for autonomous driving:
+A comprehensive survey, International Journal of Computer Vision 131 (8)
+(2023) 1909–1963.
+[5] X. Yang, G. Zhang, W. Li, X. Wang, Y. Zhou, J. Yan, H2rbox: Horizontal
+box annotation is all you need for oriented object detection, International
+Conference on Learning Representations (2023).
+[6] Y. Yu, X. Yang, Q. Li, Y. Zhou, F. Da, J. Yan, H2rbox-v2: Incorporating
+symmetry for boosting horizontal box supervised oriented object detection,
+in: Advances in Neural Information Processing Systems, 2023, pp. 59137–
+59150.
+[7] L. Wang, Y. Zhan, X. Lin, B. Yu, L. Ding, J. Zhu, D. Tao, Explicit and
+implicit box equivariance learning for weakly-supervised rotated object
+detection, IEEE Transactions on Emerging Topics in Computational Intel-
+ligence (2024).
+[8] J. Luo, X. Yang, Y. Yu, Q. Li, J. Yan, Y. Li, Pointobb: Learning oriented
+object detection via single point supervision, in: IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, 2024, pp. 16730–16740.
+[9] Y. Yu, X. Yang, Q. Li, F. Da, J. Dai, Y. Qiao, J. Yan, Point2rbox: Combine
+knowledge from synthetic visual patterns for end-to-end oriented object
+detection with single point supervision, in: IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2024, pp. 16783–16793.
+[10] B. Ren, X. Yang, Y. Yu, J. Luo, Z. Deng, Pointobb-v2: Towards simpler,
+faster, and stronger single point supervised oriented object detection, in:
+International Conference on Learning Representations, 2025, pp. 73016–
+73030.
+[11] P. Zhang, J. Luo, X. Yang, Y. Yu, Q. Li, Y. Zhou, X. Jia, X. Lu, J. Chen,
+X. Li, et al., Pointobb-v3: Expanding performance boundaries of sin-
+gle point-supervised oriented object detection, International Journal of
+Computer Vision (2025) 1–21.
+[12] P. Chen, X. Yu, X. Han, N. Hassan, K. Wang, J. Li, J. Zhao, H. Shi, Z. Han,
+Q. Ye, Point-to-box network for accurate object detection via single point
+supervision, in: European Conference on Computer Vision, 2022, pp.
+51–67.
+[13] X. Lu, Z. Bie, Semantic segmentation everything model for point-prompted
+oriented object detection, Electronics Letters 61 (1) (2025) e70254. doi:
+https://doi.org/10.1049/ell2.70254.
+12
+
+
+--- 第13页 ---
+[14] X. Liu, H. Xu, B. Chen, Q. Zhao, Y. Ma, C. Yan, F. Dai, Sph2pob: Boosting
+object detection on spherical images with planar oriented boxes methods,
+in: Proceedings of the Thirty-Second International Joint Conference on
+Artificial Intelligence, IJCAI-23, 2023, pp. 1231–1239.
+[15] H. Xu, X. Liu, Q. Zhao, Y. Ma, C. Yan, F. Dai, Gaussian label distri-
+bution learning for spherical image object detection, in: Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR), 2023, pp. 1033–1042.
+[16] S. Ren, K. He, R. Girshick, J. Sun, Faster r-cnn: Towards real-time ob-
+ject detection with region proposal networks, in: Advances in Neural
+Information Processing Systems, 2015, pp. 91–99.
+[17] Z. Tian, C. Shen, H. Chen, T. He, Fcos: Fully convolutional one-stage
+object detection, in: IEEE/CVF International Conference on Computer
+Vision, 2019, pp. 9626–9635. doi:10.1109/ICCV.2019.00972.
+[18] N. Carion, F. Massa, G. Synnaeve, N. Usunier, A. Kirillov, S. Zagoruyko,
+End-to-end object detection with transformers, in: European conference
+on computer vision, Springer, 2020, pp. 213–229.
+[19] Y. Zhu, C. Ma, J. Du, Rotated cascade r-cnn: A shape robust detector with
+coordinate regression, Pattern recognition 96 (2019) 106964.
+[20] X. Xie, G. Cheng, J. Wang, X. Yao, J. Han, Oriented r-cnn for object
+detection, in: IEEE/CVF International Conference on Computer Vision,
+2021, pp. 3520–3529.
+[21] X. Yang, J. Yan, Z. Feng, T. He, R3det: Refined single-stage detector with
+feature refinement for rotating object, in: AAAI Conference on Artificial
+Intelligence, Vol. 35, 2021, pp. 3163–3171.
+[22] J. Han, J. Ding, J. Li, G.-S. Xia, Align deep features for oriented object
+detection, IEEE Transactions on Geoscience and Remote Sensing 60
+(2022) 1–11. doi:10.1109/TGRS.2021.3062048.
+[23] J. Moon, M. Jeon, S. Jeong, K.-Y. Oh, Romp-transformer: Rotational
+bounding box with multi-level feature pyramid transformer for object
+detection, Pattern Recognition 147 (2024) 110067.
+[24] Y. Zeng, Y. Chen, X. Yang, Q. Li, J. Yan, Ars-detr: Aspect ratio-sensitive
+detection transformer for aerial oriented object detection, IEEE transac-
+tions on geoscience and remote sensing 62 (2024) 1–15.
+[25] W. Li, Y. Chen, K. Hu, J. Zhu, Oriented reppoints for aerial object detection,
+in: IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+2022, pp. 1829–1838.
+[26] X. Yang, J. Yan, M. Qi, W. Wang, X. Zhang, T. Qi, Rethinking rotated
+object detection with gaussian wasserstein distance loss, in: 38th Interna-
+tional Conference on Machine Learning, Vol. 139, 2021, pp. 11830–11841.
+[27] H. Xu, X. Liu, Y. Ma, Z. Zhu, S. Wang, C. Yan, F. Dai, Rotated object
+detection with circular gaussian distribution, Electronics 12 (15) (2023)
+3265.
+[28] J. Ding, N. Xue, Y. Long, G.-S. Xia, Q. Lu, Learning roi transformer for
+oriented object detection in aerial images, in: IEEE/CVF Conference on
+Computer Vision and Pattern Recognition, 2019, pp. 2849–2858.
+[29] C. Lee, J. Son, H. Shon, Y. Jeon, J. Kim, Fred: Towards a full rotation-
+equivariance in aerial image object detection, in: Proceedings of the AAAI
+Conference on Artificial Intelligence, Vol. 38, 2024, pp. 2883–2891.
+[30] S. Huang, S. Ren, W. Wu, Q. Liu, Discriminative features enhancement for
+low-altitude uav object detection, Pattern Recognition 147 (2024) 110041.
+[31] T. Shi, J. Gong, J. Hu, Y. Sun, G. Bao, P. Zhang, J. Wang, X. Zhi, W. Zhang,
+Progressive class-aware instance enhancement for aircraft detection in
+remote sensing imagery, Pattern Recognition 164 (2025) 111503.
+[32] X. Yang, J. Yang, J. Yan, Y. Zhang, T. Zhang, Z. Guo, X. Sun, K. Fu,
+Scrdet: Towards more robust detection for small, cluttered and rotated
+objects, in: IEEE/CVF International Conference on Computer Vision,
+2019, pp. 8231–8240. doi:10.1109/ICCV.2019.00832.
+[33] Z. Zhou, Y. Ma, J. Fan, Z. Liu, F. Jing, M. Tan, Linear gaussian bounding
+box representation and ring-shaped rotated convolution for oriented object
+detection, Pattern Recognition 155 (2024) 110677.
+[34] X. Yang, J. Yan, Arbitrary-oriented object detection with circular smooth
+label, in: European Conference on Computer Vision, 2020, pp. 677–694.
+[35] Y. Yu, F. Da, Phase-shifting coder: Predicting accurate orientation in
+oriented object detection, in: IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, 2023, pp. 13354–13363.
+[36] H. Xu, X. Liu, H. Xu, Y. Ma, Z. Zhu, C. Yan, F. Dai, Rethinking bound-
+ary discontinuity problem for oriented object detection, in: IEEE/CVF
+Conference on Computer Vision and Pattern Recognition, 2024, pp. 17406–
+17415.
+[37] D. Zhang, J. Han, G. Cheng, M.-H. Yang, Weakly supervised object
+localization and detection: A survey, IEEE transactions on pattern analysis
+and machine intelligence 44 (9) (2021) 5866–5885.
+[38] H. Zhu, Y. Zhu, J. Xiao, Y. Ma, Y. Zhang, J. Li, F. Dai, Misa: mining
+saliency-aware semantic prior for box supervised instance segmentation,
+in: Proceedings of the Thirty-Third International Joint Conference on
+Artificial Intelligence, 2024, pp. 1798–1806.
+[39] Z. Tan, Z. Jiang, C. Guo, H. Zhang, Wsodet: A weakly supervised oriented
+detector for aerial object detection, IEEE Transactions on Geoscience and
+Remote Sensing 61 (2023) 1–12.
+[40] J. Iqbal, M. A. Munir, A. Mahmood, A. R. Ali, M. Ali, Leveraging
+orientation for weakly supervised object detection with application to
+firearm localization, Neurocomputing 440 (2021) 310–320. doi:https:
+//doi.org/10.1016/j.neucom.2021.01.075.
+[41] Y. Yu, B. Ren, P. Zhang, M. Liu, J. Luo, S. Zhang, F. Da, J. Yan, X. Yang,
+Point2rbox-v2: Rethinking point-supervised oriented object detection with
+spatial layout among instances, in: Proceedings of the Computer Vision
+and Pattern Recognition Conference, 2025, pp. 19283–19293.
+[42] N. Liu, X. Xu, Y. Su, H. Zhang, H.-C. Li, Pointsam: Pointly-supervised
+segment anything model for remote sensing images, IEEE Transactions on
+Geoscience and Remote Sensing 63 (2025) 1–15.
+[43] T. Zhang, Z. Fan, M. Liu, X. Zhang, X. Lu, W. Li, Y. Zhou, Y. Yu,
+X. Li, J. Yan, et al., Point2rbox-v3: Self-bootstrapping from point annota-
+tions via integrated pseudo-label refinement and utilization, arXiv preprint
+arXiv:2509.26281 (2025).
+[44] A. Kirillov, E. Mintun, N. Ravi, H. Mao, C. Rolland, L. Gustafson,
+T. Xiao, S. Whitehead, A. C. Berg, W.-Y. Lo, et al., Segment anything,
+in: IEEE/CVF International Conference on Computer Vision, 2023, pp.
+4015–4026.
+[45] K. He, X. Zhang, S. Ren, J. Sun, Deep residual learning for image recogni-
+tion, in: IEEE Conference on Computer Vision and Pattern Recognition,
+2016, pp. 770–778.
+[46] T.-Y. Lin, P. Goyal, R. Girshick, K. He, P. Doll´ar, Focal loss for dense
+object detection, IEEE Transactions on Pattern Analysis and Machine Intel-
+ligence 42 (2) (2020) 318–327. doi:10.1109/TPAMI.2018.2858826.
+[47] F. Aurenhammer, Voronoi diagrams—a survey of a fundamental geometric
+data structure, ACM Computing Surveys 23 (3) (1991) 345–405.
+[48] F. P. Preparata, M. I. Shamos, Computational geometry: an introduction,
+Springer Science & Business Media, 2012.
+[49] G.-S. Xia, X. Bai, J. Ding, Z. Zhu, S. Belongie, J. Luo, M. Datcu,
+M. Pelillo, L. Zhang, Dota: A large-scale dataset for object detection
+in aerial images, in: IEEE Conference on Computer Vision and Pattern
+Recognition, 2018, pp. 3974–3983.
+[50] X. Zhang, X. Yang, Y. Li, J. Yang, M.-M. Cheng, X. Li, Rsar: Restricted
+state angle resolver and rotated sar benchmark, in: Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2025,
+pp. 7416–7426.
+[51] Y. Zhou, X. Yang, G. Zhang, J. Wang, Y. Liu, L. Hou, X. Jiang, X. Liu,
+J. Yan, C. Lyu, et al., Mmrotate: A rotated object detection benchmark
+using pytorch, in: 30th ACM International Conference on Multimedia,
+2022, pp. 7331–7334.
+[52] W. Li, Y. Yuan, S. Wang, J. Zhu, J. Li, J. Liu, L. Zhang, Point2mask:
+Point-supervised panoptic segmentation via optimal transport, in: IEEE
+International Conference on Computer Vision, 2023, pp. 572–581.
+[53] J. Lu, Q. Hu, R. Zhu, Y. Wei, T. Li, Afws: Angle-free weakly-supervised
+rotating object detection for remote sensing images, IEEE Transactions on
+Geoscience and Remote Sensing (2024).
+13
+
+

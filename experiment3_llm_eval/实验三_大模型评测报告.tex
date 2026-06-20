@@ -1,0 +1,239 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[UTF8]{ctex}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{setspace}
+\usepackage{indentfirst}
+\usepackage{amsmath}
+
+\geometry{left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm}
+\setstretch{1.5}
+\setlength{\parindent}{2em}
+
+\title{\textbf{大模型中文知识评测实验报告}}
+\author{%
+    学号：\underline{\hspace{6em}} \quad 姓名：\underline{\hspace{6em}} \\[4pt]
+    哈尔滨工业大学 \\
+    神经网络与深度学习课程实验
+}
+\date{2026年6月}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\newpage
+
+\setcounter{page}{1}
+
+\begin{abstract}
+本实验选取 DeepSeek V4 Pro、Qwen 3.7 Max、GLM-5.2 和 Kimi K2.7 四个国产大模型，在 C-Eval 基准测试的12个科目、2831道选择题上进行了系统评测。实验采用标准化的 few-shot answer-only 评测范式，所有模型通过同一 API 平台调用，使用统一的 Prompt 模板和评分逻辑。结果表明：三个完成全部评测的模型准确率均超过91\%，彼此差距不足1个百分点，其中 Qwen 3.7 Max 以91.88\% 位居第一，Kimi K2.7 以91.73\% 紧随其后，DeepSeek V4 Pro 为91.03\%。GLM-5.2 因 API 成本较高，仅完成前4科评测（平均88.08\%），其数据作为补充参考。在成本方面，三个模型的总 API 调用费用约69.54元。本实验还发现，C-Eval 作为选择题形式的知识评测基准可能已接近性能饱和。
+\end{abstract}
+
+\noindent\textbf{关键词：} 大模型评测；C-Eval；国产大模型；few-shot 学习；知识推理
+
+\section{引言}
+
+\subsection{研究背景}
+
+近年来，大语言模型（Large Language Models, LLMs）在自然语言处理领域取得了突破性进展。自2023年以来，国产大模型进入高速发展期，DeepSeek、阿里通义千问、智谱 GLM、月之暗面 Kimi 等厂商相继推出各自的大模型产品。这些模型在数学推理、代码生成、知识问答等任务上展现出越来越强的能力。
+
+然而，不同厂商公布的评测分数往往来自各自的评测环境，在数据集版本、Prompt 设计、采样参数、评估指标等细节上存在差异，使得直接比较缺乏严谨性。因此，将所有模型放在完全相同的评测框架下进行横向对比，对于客观了解当前国产大模型的真实水平具有重要意义。
+
+\subsection{C-Eval 基准简介}
+
+C-Eval 是2023年 NeurIPS 会议上发布的中文知识评测基准\cite{ceval}。该基准参考了 MMLU 的设计理念，针对中文语言和文化背景进行了深度定制。C-Eval 包含52个学科，涵盖人文、社科、STEM、医学、法学等多个领域，题目来源于中国各学科的考试真题和教科书内容。评测采用 few-shot 方式，每个科目提供5道带答案的示例，测试模型的知识调用能力。
+
+\subsection{评测目的}
+
+本实验旨在通过 C-Eval 基准，对四款主流国产大模型进行系统评测，具体包括：在同一框架下定量比较模型的中文知识理解能力；分析各模型在不同学科类别上的表现差异；总结模型的优势领域和薄弱环节；对比不同模型的 API 调用成本。
+
+\section{评测方法}
+
+\subsection{评测范式}
+
+本实验采用 C-Eval 标准的 answer-only（仅输出答案）范式。每个科目的测试题前放置5道来自 dev 集的带答案示例作为上下文，然后要求模型直接输出答案字母，不需要给出任何解释。Prompt 末尾添加了"请直接输出答案字母（A/B/C/D）。"的指令。
+
+\subsection{评测指标}
+
+采用准确率（Accuracy）作为主要评价指标。对于每个科目，准确率定义为模型在该科目测试集上正确回答的比例：
+
+\[
+Accuracy = \frac{Correct}{Total}
+\]
+
+整体准确率根据所有科目的总正确数和总题数计算，以避免不同科目题量不均的影响。
+
+各科目题量分布如表\ref{tab:subjects}所示。
+
+\begin{table}[H]
+\centering
+\caption{各科目题量分布}
+\label{tab:subjects}
+\begin{tabular}{lcc}
+\toprule
+类别 & 科目 & 题量 \\
+\midrule
+STEM & 大学物理、大学化学、计算机网络、高等数学 & 744 \\
+人文 & 汉语言文学、中国近代史、艺术学 & 911 \\
+社科 & 经济学、教育学、法学 & 722 \\
+专业 & 临床医学、体育学 & 380 \\
+\midrule
+合计 & 12科 & 2831 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{实验设置}
+
+\subsection{模型选择}
+
+本实验选取了截至2026年6月的四款主流国产大模型：
+
+\textbf{DeepSeek V4 Pro：} 由深度求索发布，总参数1.6T，激活参数49B，属于推理模型，输出答案前生成详细的推理过程。
+
+\textbf{Qwen 3.7 Max：} 由阿里云通义千问发布，为非推理模型，直接输出答案，响应速度较快。
+
+\textbf{GLM-5.2：} 由智谱 AI 发布并开源，属于推理模型，支持百万 token 上下文窗口。
+
+\textbf{Kimi K2.7：} 由月之暗面发布并开源，参数1.1T，专注于编程和推理场景，必须开启思考模式。
+
+\subsection{API 接入}
+
+所有模型通过阿里云百炼平台统一调用，使用同一 API Key。推理模型（DeepSeek、GLM、Kimi）的 max\_tokens 设为4096，非推理模型（Qwen）设为100。temperature 统一设为0，确保输出确定性。
+
+\subsection{答案提取}
+
+推理模型在输出答案前会先生成推理过程（reasoning\_content），答案仅出现在 content 字段末尾。提取策略为正则匹配最后一次出现的 A/B/C/D 字母。
+
+\section{实验结果}
+
+\subsection{总体表现}
+
+三个模型完成全部12科评测。GLM-5.2 因 API 定价较高（¥8/百万输入 + ¥28/百万输出）且推理速度较慢，仅完成前4科。总体结果如表\ref{tab:overall}所示。
+
+\begin{table}[H]
+\centering
+\caption{总体准确率对比}
+\label{tab:overall}
+\begin{tabular}{lccc}
+\toprule
+模型 & 准确率 & 正确/总数 & 完成情况 \\
+\midrule
+Qwen 3.7 Max & \textbf{91.88\%} & 2601/2831 & 全12科 \\
+Kimi K2.7 & \textbf{91.73\%} & 2597/2831 & 全12科 \\
+DeepSeek V4 Pro & \textbf{91.03\%} & 2577/2831 & 全12科 \\
+GLM-5.2 & 88.08\%* & 652/744 & 前4科 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent *GLM-5.2 基于前4科（大学物理、大学化学、计算机网络、高等数学），其余8科因成本原因未继续。
+
+三个完成全部评测的模型最大差距仅0.85个百分点，远小于实验预期。非推理模型 Qwen 3.7 Max 以微弱优势排名第一。在 C-Eval 的题目难度范围内，推理能力带来的增益有限，知识覆盖的完整度可能对最终分数有更大影响。
+
+\subsection{分科目对比}
+
+各模型在12个科目上的详细准确率如表\ref{tab:subj_detail}所示。
+
+\begin{table}[H]
+\centering
+\caption{各科目准确率对比}
+\label{tab:subj_detail}
+\begin{tabular}{lcccc}
+\toprule
+科目 & Qwen & Kimi & DeepSeek & GLM-5.2 \\
+\midrule
+大学物理 & 93.75\% & 93.18\% & 93.18\% & 91.48\% \\
+大学化学 & 87.50\% & 87.05\% & 85.71\% & 80.80\% \\
+计算机网络 & 93.57\% & 93.57\% & 94.74\% & 91.81\% \\
+高等数学 & 86.13\% & \textbf{91.91\%} & 89.60\% & 88.44\% \\
+汉语言文学 & 93.36\% & 91.75\% & \textbf{94.57\%} & — \\
+中国近代史 & 91.98\% & 89.62\% & 90.09\% & — \\
+艺术学 & 93.96\% & 93.62\% & 93.62\% & — \\
+经济学 & 89.61\% & 89.61\% & 88.74\% & — \\
+教育学 & 93.70\% & 92.22\% & 90.74\% & — \\
+法学 & 89.14\% & 88.24\% & 86.88\% & — \\
+临床医学 & 93.50\% & 92.00\% & 91.50\% & — \\
+体育学 & 93.33\% & 91.11\% & 89.44\% & — \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+高等数学是区分度最大的科目，Kimi K2.7 领先 Qwen 5.78个百分点。GLM-5.2 在大学化学（80.80\%）上明显低于其他模型，差距约5-7个百分点。法学和大学化学是所有模型准确率均低于90\% 的科目，难度最高。
+
+\subsection{模型能力画像}
+
+\textbf{Qwen 3.7 Max（综合型）：} 均衡性最好，12科中8科排名第一。高等数学（86.13\%）是明显弱项。单科最高分不多，但各科均衡，总体排名第一。
+
+\textbf{Kimi K2.7（推理型）：} 高等数学遥遥领先（91.91\%），STEM 类别最优。人文类科目相对较弱。
+
+\textbf{DeepSeek V4 Pro（性价比型）：} 计算机网络（94.74\%）和汉语言文学（94.57\%）表现突出，调用成本仅 ¥2.80。社科类科目偏弱。性价比较为突出。
+
+\textbf{GLM-5.2（未完全评测）：} 前4科平均88.08\%，在大学化学上表现明显低于其他模型。
+
+\subsection{Token 消耗与调用成本}
+
+\begin{table}[H]
+\centering
+\caption{Token 消耗统计}
+\label{tab:tokens}
+\begin{tabular}{lccc}
+\toprule
+模型 & 总 Tokens & 每题平均 & 费用 \\
+\midrule
+DeepSeek V4 Pro & 1,931,413 & 682 & ¥2.80 \\
+Qwen 3.7 Max & 2,581,337 & 912 & ¥35.87 \\
+Kimi K2.7 & 2,046,366 & 723 & ¥30.88 \\
+GLM-5.2（前4科） & 约768,000 & 1092 & 约¥12 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Qwen 3.7 Max 作为非推理模型，总 Token 消耗反而最高（258万），说明不同模型的 tokenizer 对中文编码效率差异显著。
+
+\section{讨论}
+
+\subsection{模型能力趋同}
+
+三个完成评测的模型差距极小（$<$1\%）。可能原因：C-Eval 接近性能天花板，部分题目存在歧义和数据噪声；各模型训练数据来源趋同；评测维度单一，无法评估复杂推理能力。
+
+\subsection{GLM-5.2 未完成说明}
+
+GLM-5.2 仅完成前4科，因其在百炼平台定价较高（¥8/百万输入 + ¥28/百万输出），推理速度慢（平均18秒/题），前4科花费约12元，预估全科需55元以上。综合预算考虑停止了后续评测。
+
+\subsection{基准局限性}
+
+C-Eval 形式单一，仅考察静态知识，无法评估生成、对话、代码等能力，结论主要适用于选择题知识问答场景。
+
+\section{结论}
+
+本实验对四款国产大模型在 C-Eval 上进行了系统评测。主要结论如下：
+
+1. 三个模型准确率均超过91\%，C-Eval 最佳成绩从68.7\%（GPT-4）提升至91.88\%，两年内提升超23个百分点。
+
+2. 三个模型最大差距仅0.85个百分点，高度趋同。Qwen 3.7 Max（91.88\%）领先，Kimi K2.7（91.73\%）第二，DeepSeek V4 Pro（91.03\%）第三。
+
+3. Kimi K2.7 在推理科目上突出，Qwen 各科均衡，DeepSeek 性价比最高（¥2.80）。GLM-5.2 前4科平均88.08\%，因成本未完成全科。
+
+4. 选择题评测基准接近饱和，未来区分模型的关键在于代码生成、长文本处理等复杂任务。
+
+5. 三个模型总费用约69.54元，国产模型低价策略使大规模评测在经济上可行。
+
+\begin{thebibliography}{6}
+\bibitem{ceval} Huang, Y., et al. "C-Eval: A Multi-Level Multi-Discipline Chinese Evaluation Suite for Foundation Models." NeurIPS 2023.
+\bibitem{hendrycks} Hendrycks, D., et al. "Measuring Massive Multitask Language Understanding." ICLR 2021.
+\bibitem{deepseek} DeepSeek-AI. "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model." arXiv, 2024.
+\bibitem{qwen} Bai, J., et al. "Qwen Technical Report." arXiv, 2023.
+\bibitem{glm} GLM Team. "GLM-5.2 Technical Report." 2026.
+\bibitem{kimi} Moonshot AI. "Kimi K2.7 Technical Report." 2026.
+\end{thebibliography}
+
+\end{document}
